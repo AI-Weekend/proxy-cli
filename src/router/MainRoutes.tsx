@@ -7,6 +7,10 @@ import { AuthFilesOAuthModelAliasEditPage } from '@/pages/AuthFilesOAuthModelAli
 import { OAuthPage } from '@/features/oauth/OAuthPage';
 import { QuotaPage } from '@/features/quota/QuotaPage';
 import { RoutingPage } from '@/features/routing/RoutingPage';
+import { KeyGroupsPage } from '@/features/keyGroups/KeyGroupsPage';
+import { KeyRoutingPage } from '@/features/keyRouting/KeyRoutingPage';
+import { KeyUsagePage } from '@/features/keyUsage/KeyUsagePage';
+import { RequestLogPage } from '@/features/requestLog/RequestLogPage';
 import { PluginResourcePage } from '@/features/plugins/PluginResourcePage';
 import { PluginsPage } from '@/features/plugins/PluginsPage';
 import { PLUGINS_STORE_PATH } from '@/features/plugins/pluginsView';
@@ -29,6 +33,10 @@ const createMainRoutes = (supportsPlugin: boolean) => [
   { path: '/auth-files/oauth-model-alias', element: <AuthFilesOAuthModelAliasEditPage /> },
   { path: '/oauth', element: <OAuthPage /> },
   { path: '/routing', element: <RoutingPage /> },
+  { path: '/key-groups', element: <KeyGroupsPage /> },
+  { path: '/key-routing', element: <KeyRoutingPage /> },
+  { path: '/key-usage', element: <KeyUsagePage /> },
+  { path: '/request-log', element: <RequestLogPage /> },
   { path: '/quota', element: <QuotaPage /> },
   ...(supportsPlugin
     ? [
