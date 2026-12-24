@@ -18,21 +18,25 @@ import {
   type KeyTarget,
 } from '@/features/keyRouting/logic';
 import { NumberField } from '@/features/keyUsage/fields';
-import { validateLimits, type KeyLimit } from '@/features/keyUsage/logic';
+import { limitModelId, validateLimits, type KeyLimit } from '@/features/keyUsage/logic';
 import {
   addLimit,
   groupProviders,
+  limitModels,
   limitUnit,
   limitUnits,
+  nextLimitModel,
   otherLimits,
   ownLimits,
   promptState,
+  setLimitModels,
   setLimitUnit,
   setPromptLogged,
   setProviders,
   updateGroup,
   type GroupDraft,
   type KeyGroup,
+  type LimitModel,
   type LimitUnit,
 } from './logic';
 import { providerName, useGroupText } from './text';
@@ -398,8 +402,97 @@ export function ModelsEditor({ draft, group, disabled, onChange }: EditorProps) 
 
 const MILLION = 1_000_000;
 
-export function LimitEditor({ draft, group, disabled, onChange }: EditorProps) {
+/** Which models a limit is about: all of the group's together, or the chosen ones. */
+function LimitModels({
+  limit,
+  index,
+  group,
+  options,
+  disabled,
+  onChange,
+}: {
+  limit: KeyLimit;
+  index: number;
+  group: KeyGroup;
+  options: LimitModel[];
+  disabled: boolean;
+  onChange: (limit: KeyLimit) => void;
+}) {
   const { t } = useTranslation();
+  const chosen = limit.models.map(
+    (id): LimitModel =>
+      options.find((m) => m.id === limitModelId(id)) ?? {
+        provider: '',
+        id: limitModelId(id),
+        model: id,
+        aliases: [],
+      }
+  );
+  const left = options.filter((m) => !chosen.some((c) => c.id === m.id));
+  // Without a restriction a model may run although no list names it.
+  const gone = (group.access ?? 'all') === 'all' ? [] : chosen.filter((m) => !m.provider);
+  const label = (m: LimitModel) => (m.aliases.length > 0 ? `${m.model} (${m.aliases.join(', ')})` : m.model);
+  return (
+    <div className={styles.field} role="group" aria-labelledby={`limit-models-${index}`}>
+      <span id={`limit-models-${index}`}>{t('key_groups.limit_models')}</span>
+      <div className={styles.row}>
+        {chosen.length === 0 && <span className={styles.strong}>{t('key_groups.limit_all_models')}</span>}
+        {chosen.length > 0 && (
+          <ul className={styles.tags}>
+            {chosen.map((m, at) => (
+              <li key={at} className={styles.tag}>
+                <span>{label(m) || '—'}</span>
+                <button
+                  type="button"
+                  className={styles.iconButton}
+                  disabled={disabled}
+                  aria-label={t('key_routing.allowed_remove', { model: m.model })}
+                  onClick={() =>
+                    onChange(setLimitModels(limit, group, chosen.filter((_, i) => i !== at)))
+                  }
+                >
+                  <IconX size={14} aria-hidden="true" />
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+        {left.length > 0 && (
+          <Select
+            value=""
+            options={left.map((m) => ({ value: m.id, label: label(m) }))}
+            onChange={(id) =>
+              onChange(setLimitModels(limit, group, [...chosen, ...left.filter((m) => m.id === id)]))
+            }
+            placeholder={t(
+              chosen.length === 0 ? 'key_groups.limit_pick_model' : 'key_groups.limit_add_model'
+            )}
+            ariaLabel={t('key_groups.limit_pick_model')}
+            disabled={disabled}
+            fullWidth={false}
+          />
+        )}
+      </div>
+      {chosen.length > 1 && <p className={styles.muted}>{t('key_groups.limit_models_together')}</p>}
+      {gone.length > 0 && (
+        <p className={styles.error}>
+          {t('key_groups.limit_model_gone', { models: gone.map((m) => m.model).join(', ') })}
+        </p>
+      )}
+    </div>
+  );
+}
+
+export function LimitEditor({
+  draft,
+  group,
+  disabled,
+  onChange,
+  catalog,
+}: EditorProps & { catalog: Record<string, string[] | null> | null }) {
+  const { t } = useTranslation();
+  const models = limitModels(group, catalog);
+  const nextModel = nextLimitModel(draft, group, models);
   const own = ownLimits(draft, group);
   const others = otherLimits(draft, group);
   const issues = validateLimits(draft.limits);
@@ -469,6 +562,14 @@ export function LimitEditor({ draft, group, disabled, onChange }: EditorProps) {
                 />
               </div>
             </div>
+            <LimitModels
+              limit={limit}
+              index={index}
+              group={group}
+              options={models}
+              disabled={disabled}
+              onChange={(next) => update(index, next)}
+            />
             {limit.providers.length > 0 && groupProviders(group).length > 1 && (
               <p className={styles.muted}>
                 {t('key_groups.limit_counts', {
@@ -497,8 +598,20 @@ export function LimitEditor({ draft, group, disabled, onChange }: EditorProps) {
             <IconPlus size={14} aria-hidden="true" /> {t(`key_groups.add_${scope}`)}
           </Button>
         ))}
+        {nextModel && (
+          <Button
+            variant="secondary"
+            onClick={() => onChange(addLimit(draft, group.uid, 'each', nextModel.id, nextModel))}
+            disabled={disabled || !group.prefix.trim()}
+          >
+            <IconPlus size={14} aria-hidden="true" /> {t('key_groups.add_model')}
+          </Button>
+        )}
       </div>
       <p className={styles.muted}>{t('key_groups.limit_hint')}</p>
+      {own.some(({ limit }) => limit.models.length > 0) && (
+        <p className={styles.muted}>{t('key_groups.limit_model_hint')}</p>
+      )}
       {others.length > 0 && (
         <p className={styles.muted}>
           {t('key_groups.other_limits', { names: others.map((l) => l.name).join(', ') })}

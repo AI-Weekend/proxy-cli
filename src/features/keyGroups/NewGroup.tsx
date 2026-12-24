@@ -22,6 +22,7 @@ export function NewGroup({
   base,
   uid,
   known,
+  catalog,
   saving,
   onCancel,
   onCreate,
@@ -29,6 +30,7 @@ export function NewGroup({
   base: GroupDraft;
   uid: number;
   known: string[];
+  catalog: Record<string, string[] | null> | null;
   saving: boolean;
   onCancel: () => void;
   onCreate: (draft: GroupDraft) => void;
@@ -129,7 +131,7 @@ export function NewGroup({
         {step === 2 && <ModelsEditor {...editor} />}
         {step === 3 && (
           <>
-            <LimitEditor {...editor} />
+            <LimitEditor {...editor} catalog={catalog} />
             <PromptEditor {...editor} />
           </>
         )}

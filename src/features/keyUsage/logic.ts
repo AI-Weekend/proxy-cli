@@ -17,6 +17,8 @@ export interface KeyLimit {
   /** each | shared; anything else is kept so it shows up as an issue. */
   scope: string;
   providers: string[];
+  /** Models that run (never an alias) the limit is about; empty: every model. */
+  models: string[];
   /** 0: not set. NaN: not a number. */
   quotaPercent: number;
   /** 0: not set. NaN: not a number. */
@@ -33,6 +35,7 @@ export interface SavedKeyLimit {
   keys: string[];
   scope: string;
   providers?: string[];
+  models?: string[];
   'quota-percent'?: number;
   tokens?: number;
   window?: string;
@@ -55,6 +58,7 @@ export type LimitIssueCode =
   | 'no_keys'
   | 'empty_key'
   | 'empty_provider'
+  | 'empty_model'
   | 'bad_scope'
   | 'bad_amount'
   | 'one_amount'
@@ -96,11 +100,22 @@ const asNumber = (value: unknown) => {
   return typeof value === 'number' ? value : NaN;
 };
 
+/**
+ * The plugin's modelID: limits compare models without case, Gemini's "models/" and the thinking
+ * suffix, "name(high)".
+ */
+export const limitModelId = (name: string) => {
+  const plain = trim(name).replace(/^models\//, '');
+  const open = plain.lastIndexOf('(');
+  return word(open > 0 && plain.endsWith(')') ? plain.slice(0, open) : plain);
+};
+
 export const newLimit = (): KeyLimit => ({
   name: '',
   keys: [],
   scope: 'each',
   providers: [],
+  models: [],
   quotaPercent: 0,
   tokens: 0,
   window: 'weekly',
@@ -120,6 +135,7 @@ export function normalizeLimits(value: unknown): KeyLimit[] {
       keys: asList(entry.keys),
       scope: word(asString(entry.scope)) || 'each',
       providers: asList(entry.providers),
+      models: asList(entry.models),
       quotaPercent,
       tokens,
       window: word(asString(entry.window)) || 'weekly',
@@ -135,6 +151,7 @@ export function serializeLimits(limits: KeyLimit[]): SavedKeyLimit[] {
     keys: limit.keys.map(trim),
     scope: word(limit.scope) || 'each',
     ...(limit.providers.length > 0 ? { providers: limit.providers.map(word) } : {}),
+    ...(limit.models.length > 0 ? { models: limit.models.map(limitModelId) } : {}),
     ...(limit.quotaPercent !== 0 ? { 'quota-percent': limit.quotaPercent } : {}),
     ...(limit.tokens !== 0 ? { tokens: limit.tokens } : {}),
     ...(limit.quotaPercent > 0 ? {} : { window: word(limit.window) || 'weekly' }),
@@ -155,6 +172,7 @@ export function validateLimits(limits: KeyLimit[]): LimitIssue[] {
     if (limit.keys.length === 0) add('no_keys');
     else if (limit.keys.some((key) => !trim(key))) add('empty_key');
     if (limit.providers.some((provider) => !trim(provider))) add('empty_provider');
+    if (limit.models.some((model) => !limitModelId(model))) add('empty_model');
     if (!['', 'each', 'shared'].includes(word(limit.scope))) add('bad_scope');
 
     const { quotaPercent, tokens } = limit;
@@ -182,6 +200,12 @@ export const unreportedProviders = (limit: KeyLimit): string[] =>
   limit.quotaPercent > 0 || limit.kind === 'quota-percent'
     ? limit.providers.map(word).filter((p) => p && !QUOTA_PROVIDERS.includes(p))
     : [];
+
+/** Adds a model once, as the plugin compares it. */
+export const withModel = (models: string[], added: string): string[] => {
+  const id = limitModelId(added);
+  return !id || models.some((m) => limitModelId(m) === id) ? models : [...models, id];
+};
 
 /** Changing the kind drops the other amount: the plugin takes exactly one. */
 export const withKind = (limit: KeyLimit, kind: LimitKind): KeyLimit => ({
@@ -277,6 +301,7 @@ export interface LimitState {
   window: string;
   limit: number;
   providers: string[];
+  models?: string[];
   measured: boolean;
   resets_at?: string;
   entries: LimitEntry[];

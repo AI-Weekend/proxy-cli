@@ -9,6 +9,7 @@
 import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils.js';
 import {
+  isChatModel,
   normalizeProvider,
   matchRoute,
   targetShare,
@@ -17,6 +18,7 @@ import {
   type KeyRoute,
 } from '@/features/keyRouting/logic';
 import {
+  limitModelId,
   newLimit,
   QUOTA_PROVIDERS,
   validateLimits,
@@ -137,21 +139,82 @@ export function uniqueLimitName(limits: KeyLimit[], prefix: string, suffix: stri
 const quotaProviders = (group: KeyRoute) =>
   groupProviders(group).filter((p) => QUOTA_PROVIDERS.includes(p));
 
+export interface LimitModel {
+  provider: string;
+  /** limitModelId: what a limit saves. */
+  id: string;
+  model: string;
+  /** Names the group's users call it by, where they differ. */
+  aliases: string[];
+}
+
+/**
+ * The models the group's keys can end up on, which is what a limit can be about: what runs behind
+ * an alias, the picked models and, without a restriction, what the accounts list.
+ */
+export function limitModels(
+  group: KeyRoute,
+  catalog: Record<string, string[] | null> | null
+): LimitModel[] {
+  const found = new Map<string, LimitModel>();
+  const add = (provider: string, model: string, alias?: string) => {
+    const id = limitModelId(model);
+    if (!id) return;
+    const entry = found.get(id) ?? {
+      provider: normalizeProvider(provider),
+      id,
+      model: model.trim(),
+      aliases: [],
+    };
+    if (alias && !same(alias, model) && !entry.aliases.includes(alias)) entry.aliases.push(alias);
+    found.set(id, entry);
+  };
+  group.models.forEach((m) => m.targets.forEach((x) => add(x.provider, x.model, m.alias.trim())));
+  if (group.access === 'selected') (group.allowed ?? []).forEach((m) => add(m.provider, m.model));
+  if ((group.access ?? 'all') === 'all') {
+    groupProviders(group).forEach((p) => catalog?.[p]?.filter(isChatModel).forEach((model) => add(p, model)));
+  }
+  return Array.from(found.values());
+}
+
+/** The first model without an own limit: what a new model limit starts with. */
+export const nextLimitModel = (draft: GroupDraft, group: KeyRoute, models: LimitModel[]) => {
+  const taken = new Set(
+    ownLimits(draft, group).flatMap(({ limit }) => limit.models.map(limitModelId))
+  );
+  return models.find((m) => !taken.has(m.id));
+};
+
+/**
+ * Puts a limit on these models. A quota share is about the accounts they run on, so that another
+ * account is not closed along with them.
+ */
+export function setLimitModels(limit: KeyLimit, group: KeyRoute, chosen: LimitModel[]): KeyLimit {
+  const models = chosen.map((m) => m.id);
+  if (limit.kind !== 'quota-percent') return { ...limit, models };
+  const on = new Set(chosen.map((m) => m.provider));
+  const quota = quotaProviders(group);
+  const providers = quota.filter((p) => on.has(p));
+  return { ...limit, models, providers: providers.length > 0 ? providers : quota };
+}
+
 /** A share of the weekly quota where the accounts report one, tokens per day elsewhere. */
 export function addLimit(
   draft: GroupDraft,
   uid: number,
   scope: 'each' | 'shared',
-  suffix: string
+  suffix: string,
+  model?: LimitModel
 ): GroupDraft {
   const group = findGroup(draft, uid);
   if (!group) return draft;
-  const quota = quotaProviders(group);
+  const quota = quotaProviders(group).filter((p) => !model || p === model.provider);
   const limit: KeyLimit = {
     ...newLimit(),
     name: uniqueLimitName(draft.limits, group.prefix, suffix),
     keys: [group.prefix.trim()],
     scope,
+    models: model ? [model.id] : [],
     ...(quota.length > 0
       ? { providers: quota, kind: 'quota-percent' as const }
       : { kind: 'tokens' as const, window: 'daily' }),

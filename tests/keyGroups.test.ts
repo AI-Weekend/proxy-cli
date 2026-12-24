@@ -10,12 +10,15 @@ import {
   groupKeys,
   hidesModels,
   keyUsageId,
+  limitModels,
   newKey,
+  nextLimitModel,
   otherLimits,
   ownLimits,
   placeGroup,
   promptState,
   removeGroup,
+  setLimitModels,
   setLimitUnit,
   setPrefix,
   setPromptLogged,
@@ -25,7 +28,14 @@ import {
   type KeyGroup,
 } from '@/features/keyGroups/logic';
 import { matchRoute, normalizeRoutes, serializeRoutes } from '@/features/keyRouting/logic';
-import { newLimit, normalizeLimits, serializeLimits } from '@/features/keyUsage/logic';
+import {
+  limitModelId,
+  newLimit,
+  normalizeLimits,
+  serializeLimits,
+  validateLimits,
+  withModel,
+} from '@/features/keyUsage/logic';
 
 const group = (uid: number, prefix: string, rest: Partial<KeyGroup> = {}): KeyGroup => ({
   uid,
@@ -295,4 +305,86 @@ test('every problem the plugin would reject has a text', () => {
   const texts = en.key_groups as Record<string, string>;
   expect(codes.filter((code) => !texts[`issue_${code}`])).toEqual([]);
   expect(draftIssues(DRAFT)).toEqual({ routes: [], limits: [], promptLog: [] });
+});
+
+describe('key groups: limits per model', () => {
+  const picked = group(1, 'aiw-', {
+    access: 'selected',
+    allowed: [
+      { provider: 'codex', model: 'gpt-6.2-sol' },
+      { provider: 'codex', model: 'gpt-5.6-luna' },
+    ],
+  });
+  const base: GroupDraft = { groups: [picked], limits: [], promptLog: { keys: [], days: 14 } };
+
+  test('each picked model gets its own amount: 10% and 5% of the week', () => {
+    let draft = base;
+    for (const amount of [10, 5]) {
+      const model = nextLimitModel(draft, picked, limitModels(picked, null))!;
+      draft = addLimit(draft, 1, 'each', model.id, model);
+      draft = {
+        ...draft,
+        limits: draft.limits.map((l) => (l.quotaPercent ? l : { ...l, quotaPercent: amount })),
+      };
+    }
+    expect(nextLimitModel(draft, picked, limitModels(picked, null))).toBeUndefined();
+    expect(draftIssues(draft).limits).toEqual([]);
+    const saved = serializeLimits(draft.limits);
+    expect(saved).toEqual([
+      {
+        name: 'aiw-gpt-6.2-sol',
+        keys: ['aiw-'],
+        scope: 'each',
+        providers: ['codex'],
+        models: ['gpt-6.2-sol'],
+        'quota-percent': 10,
+      },
+      {
+        name: 'aiw-gpt-5.6-luna',
+        keys: ['aiw-'],
+        scope: 'each',
+        providers: ['codex'],
+        models: ['gpt-5.6-luna'],
+        'quota-percent': 5,
+      },
+    ]);
+    expect(serializeLimits(normalizeLimits(saved))).toEqual(saved);
+  });
+
+  test('a limit is about the model that runs, also behind an alias', () => {
+    expect(limitModels(DRAFT.groups[0], { codex: ['gpt-9'] })).toEqual([
+      { provider: 'codex', id: 'gpt-5.6-luna', model: 'gpt-5.6-luna', aliases: ['claude-sonnet-5-5'] },
+      { provider: 'codex', id: 'gpt-6.2-sol', model: 'gpt-6.2-sol', aliases: ['claude-sonnet-5-5'] },
+      { provider: 'codex', id: 'gpt-9', model: 'gpt-9', aliases: [] },
+    ]);
+  });
+
+  test('names are compared as the plugin does, and an empty one is refused', () => {
+    expect(['Models/GPT-X', 'models/GPT-X(high)', ' gpt-x '].map(limitModelId)).toEqual([
+      'models/gpt-x',
+      'gpt-x',
+      'gpt-x',
+    ]);
+    expect(withModel(['gpt-x'], 'GPT-X(low)')).toEqual(['gpt-x']);
+    expect(validateLimits([limit('a', ['k'], { models: [' '] })]).map((i) => i.code)).toEqual([
+      'empty_model',
+    ]);
+  });
+
+  test('a quota limit follows its models to their account', () => {
+    const both = group(1, 'x-', {
+      providers: ['codex', 'claude'],
+      access: 'selected',
+      allowed: [
+        { provider: 'codex', model: 'gpt-x' },
+        { provider: 'claude', model: 'opus' },
+      ],
+    });
+    const [gpt, opus] = limitModels(both, null);
+    const start = limit('a', ['x-'], { providers: ['codex', 'claude'] });
+    const one = setLimitModels(start, both, [opus]);
+    expect([one.models, one.providers]).toEqual([['opus'], ['claude']]);
+    expect(setLimitModels(one, both, [gpt, opus]).providers).toEqual(['codex', 'claude']);
+    expect(setLimitModels(one, both, []).providers).toEqual(['codex', 'claude']);
+  });
 });

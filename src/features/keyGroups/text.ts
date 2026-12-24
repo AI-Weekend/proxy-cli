@@ -46,9 +46,14 @@ export function useGroupText() {
   };
 
   const limitLine = (limit: KeyLimit) =>
-    t(limit.scope === 'shared' ? 'key_groups.limit_shared' : 'key_groups.limit_each', {
-      amount: limitAmount(limit),
-    });
+    limit.models.length > 0
+      ? t(limit.scope === 'shared' ? 'key_groups.limit_model_shared' : 'key_groups.limit_model_each', {
+          amount: limitAmount(limit),
+          models: names(limit.models),
+        })
+      : t(limit.scope === 'shared' ? 'key_groups.limit_shared' : 'key_groups.limit_each', {
+          amount: limitAmount(limit),
+        });
 
   /** What the keys may use, without naming the keys. */
   const models = (group: KeyRoute) => {

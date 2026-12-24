@@ -231,6 +231,9 @@ function Keys({
                   <span className={styles.grow} />
                 )}
                 <span className={styles.keyUsed}>
+                  {tight && (tight.state.models?.length ?? 0) > 0 && (
+                    <span className={styles.muted}>{tight.state.models?.join(', ')} </span>
+                  )}
                   {tight
                     ? t('key_usage.used_of', {
                         used: amount(tight.entry.used),
@@ -334,7 +337,7 @@ export function GroupDetail(props: GroupDetailProps) {
           open={open === 'limit'}
           onToggle={toggle('limit')}
         >
-          <LimitEditor {...editor} />
+          <LimitEditor {...editor} catalog={props.catalog} />
         </Row>
         <Row
           title={t('key_groups.prompt')}

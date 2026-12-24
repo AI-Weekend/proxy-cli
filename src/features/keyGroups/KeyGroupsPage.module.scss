@@ -433,6 +433,11 @@
   border: 1px solid var(--border-primary);
   border-radius: 10px;
   background: var(--bg-primary);
+
+  /* .field's 200px is a width for rows; in this column it would be a height. */
+  > .field {
+    flex: none;
+  }
 }
 
 .aliasHead {

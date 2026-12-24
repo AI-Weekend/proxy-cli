@@ -422,6 +422,7 @@ export function KeyGroupsPage() {
           base={draft}
           uid={creating}
           known={known}
+          catalog={catalog}
           saving={saving}
           onCancel={() => setCreating(null)}
           onCreate={(next) => void create(next, creating)}

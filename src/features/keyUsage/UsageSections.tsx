@@ -296,6 +296,11 @@ export function LimitStatesSection({ view }: { view: UsageView }) {
                     {provider}
                   </span>
                 ))}
+                {limit.models?.map((model) => (
+                  <span key={`model:${model}`} className={styles.provider}>
+                    {model}
+                  </span>
+                ))}
                 <span className={styles.muted}>
                   {[
                     t(limit.scope === 'shared' ? 'key_usage.scope_shared' : 'key_usage.scope_each'),

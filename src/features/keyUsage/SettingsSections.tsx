@@ -10,6 +10,7 @@ import {
   newLimit,
   unreportedProviders,
   validateLimits,
+  withModel,
   validatePromptLog,
   withKind,
   type KeyLimit,
@@ -163,6 +164,35 @@ export function LimitsEditor({
               label={t('key_routing.other_provider')}
               disabled={saving}
               onAdd={(value) => setProvider(normalizeProvider(value), true)}
+            />
+          </div>
+        </div>
+
+        <div className={styles.field} role="group" aria-label={t('key_usage.models')}>
+          <span className={styles.label}>
+            {t('key_usage.models')}{' '}
+            {limit.models.length === 0 && (
+              <span className={styles.muted}>{t('key_usage.all_models')}</span>
+            )}
+          </span>
+          <div className={styles.chips}>
+            {limit.models.map((model, at) => (
+              <button
+                key={at}
+                type="button"
+                className={`${styles.chip} ${styles.chipOn}`}
+                disabled={saving}
+                aria-label={t('key_routing.allowed_remove', { model: model || '—' })}
+                onClick={() => update(index, { models: limit.models.filter((_, i) => i !== at) })}
+              >
+                {model || '—'}
+                <IconX size={12} aria-hidden="true" />
+              </button>
+            ))}
+            <AddField
+              label={t('key_usage.add_model')}
+              disabled={saving}
+              onAdd={(value) => update(index, { models: withModel(limit.models, value) })}
             />
           </div>
         </div>
